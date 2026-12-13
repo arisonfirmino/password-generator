@@ -1,64 +1,94 @@
 package password
 
 import (
+	"crypto/rand"
 	"errors"
-	"math/rand"
+	"fmt"
+	"math/big"
+	"strings"
+
 	"password-generator/models"
 )
 
-func Generate(option models.Password) (string, error) {
+func Generate(opts models.Options) (string, error) {
 	uppercase := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	lowercase := "abcdefghijklmnopqrstuvwxyz"
 	digits := "0123456789"
-	symbols := "!\"#$%&'()*+,-./:;<=>?@[\\]^_`DIL0~"
+	symbols := "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 
-	chars := ""
-
-	mandatory := []byte{}
-
-	if option.Length < 4 {
-		return "", errors.New("a senha precisa ter pelo menos 4 caracteres")
+	if opts.Length < 4 || opts.Length > 128 {
+		return "", errors.New("o comprimento da senha deve estar entre 4 e 128 caracteres")
 	}
 
-	if option.Length > 128 {
-		return "", errors.New("a senha pode ter no máximo 128 caracteres")
+	var sets []string
+
+	if opts.Uppercase {
+		sets = append(sets, uppercase)
 	}
 
-	if !option.Uppercase && !option.Lowercase && !option.Digits && !option.Symbols {
+	if opts.Lowercase {
+		sets = append(sets, lowercase)
+	}
+
+	if opts.Digits {
+		sets = append(sets, digits)
+	}
+
+	if opts.Symbols {
+		sets = append(sets, symbols)
+	}
+
+	if len(sets) == 0 {
 		return "", errors.New("selecione pelo menos um tipo de caractere: maiúsculas, minúsculas, números ou símbolos")
 	}
 
-	if option.Uppercase {
-		chars += uppercase
-		mandatory = append(mandatory, uppercase[rand.Intn(len(uppercase))])
+	pool := strings.Join(sets, "") // todos os caracteres permitidos juntos
+
+	// devolve um inteiro uniforme em [0, n), sem viés de módulo
+	randInt := func(n int) (int, error) {
+		v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+
+		if err != nil {
+			return 0, fmt.Errorf("ler fonte de aleatoriedade: %w", err)
+		}
+
+		return int(v.Int64()), nil
 	}
 
-	if option.Lowercase {
-		chars += lowercase
-		mandatory = append(mandatory, lowercase[rand.Intn(len(lowercase))])
+	password := make([]byte, 0, opts.Length)
+
+	// garante ao menos um caractere de cada tipo selecionado
+	for _, set := range sets {
+		i, err := randInt(len(set))
+
+		if err != nil {
+			return "", err
+		}
+
+		password = append(password, set[i])
 	}
 
-	if option.Digits {
-		chars += digits
-		mandatory = append(mandatory, digits[rand.Intn(len(digits))])
+	// completa o restante com caracteres sorteados do pool
+	for len(password) < opts.Length {
+		i, err := randInt(len(pool))
+
+		if err != nil {
+			return "", err
+		}
+
+		password = append(password, pool[i])
 	}
 
-	if option.Symbols {
-		chars += symbols
-		mandatory = append(mandatory, symbols[rand.Intn(len(symbols))])
-	}
+	// embaralha para que os caracteres obrigatórios não fiquem sempre nas primeiras posições
+	for i := len(password) - 1; i > 0; i-- {
+		j, err := randInt(i + 1)
 
-	password := make([]byte, option.Length-len(mandatory))
+		if err != nil {
+			return "", err
+		}
 
-	for i := range password {
-		password[i] = chars[rand.Intn(len(chars))]
-	}
-
-	password = append(password, mandatory...)
-
-	rand.Shuffle(len(password), func(i, j int) {
 		password[i], password[j] = password[j], password[i]
-	})
+	}
 
 	return string(password), nil
 }

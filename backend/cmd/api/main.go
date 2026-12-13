@@ -1,49 +1,54 @@
 package main
 
 import (
+	"context"
+	"flag"
+	"log"
 	"net/http"
-	"password-generator/internal/password"
-	"password-generator/models"
-	"strconv"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
-	"github.com/gin-gonic/gin"
+	"password-generator/internal/httpapi"
 )
 
 func main() {
-	server := gin.Default()
+	address := flag.String("address", ":8000", "Listening Address (host:port)")
+	flag.Parse()
 
-	server.GET("/generate", func(ctx *gin.Context) {
-		length := ctx.Query("length")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-		if length == "" {
-			ctx.JSON(http.StatusBadRequest, gin.H{"error": ""})
-			return
-		}
+	server := &http.Server{
+		Addr:              *address,
+		Handler:           httpapi.NewRouter(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 
-		len, err := strconv.Atoi(length)
+	serverErrors := make(chan error, 1)
 
-		if err != nil {
-			ctx.JSON(http.StatusBadRequest, gin.H{"error": ""})
-			return
-		}
+	go func() {
+		log.Printf("servidor ouvindo em %s", *address)
+		serverErrors <- server.ListenAndServe()
+	}()
 
-		options := models.Password{
-			Length:    len,
-			Uppercase: ctx.DefaultQuery("uppercase", "false") == "true",
-			Lowercase: ctx.DefaultQuery("lowercase", "false") == "true",
-			Digits:    ctx.DefaultQuery("digits", "false") == "true",
-			Symbols:   ctx.DefaultQuery("symbols", "false") == "true",
-		}
+	select {
+	case err := <-serverErrors:
+		log.Fatalf("servidor HTTP: %v", err)
+	case <-ctx.Done():
+	}
 
-		generated, err := password.Generate(options)
+	stop()
+	log.Println("encerrando o servidor...")
 
-		if err != nil {
-			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 
-		ctx.JSON(http.StatusOK, gin.H{"password": generated})
-	})
-
-	server.Run(":8000")
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		log.Fatalf("encerrar servidor: %v", err)
+	}
 }

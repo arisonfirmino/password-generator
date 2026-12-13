@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+__MACOSX/
+
+# Binários gerados por go build
+/backend/api
+/backend/cli
+*.exe
+
+# Editores
+.idea/
+.vscode/

@@ -12,65 +12,70 @@ import (
 	"password-generator/models"
 )
 
-func confirm(reader *bufio.Reader, question string) bool {
-	for {
-		fmt.Printf("%s [s/n]: ", question)
-
-		answer, err := reader.ReadString('\n')
-		if err != nil {
-			log.Fatal(err)
-		}
-
-		switch strings.ToLower(strings.TrimSpace(answer)) {
-		case "s":
-			return true
-		case "n":
-			return false
-		default:
-			fmt.Println("Digite 's' ou 'n'.")
-		}
-	}
-}
-
 func main() {
-	reader := bufio.NewReader(os.Stdin)
+	scanner := bufio.NewScanner(os.Stdin)
 
 	fmt.Print("\033[H\033[2J")
 
-	fmt.Println("--> GERAR SENHA ALEATÓRIA")
+	ask := func(prompt string) string {
+		fmt.Print(prompt)
 
-	fmt.Print("\nComprimento da senha (4 a 128): ")
+		if !scanner.Scan() {
+			if err := scanner.Err(); err != nil {
+				log.Fatalf("Erro: ler entrada: %v", err)
+			}
 
-	input, err := reader.ReadString('\n')
+			log.Fatal("Erro: a entrada foi encerrada antes de concluir as perguntas")
+		}
 
-	length, err := strconv.Atoi(strings.TrimSpace(input))
-
-	if err != nil {
-		fmt.Println("\nErro: Digite um número inteiro para o comprimento.")
-		return
+		return strings.TrimSpace(scanner.Text())
 	}
 
-	if length < 4 || length > 128 {
-		fmt.Println("\nErro: O comprimento precisa estar entre 4 e 128 caracteres.")
-		return
+	fmt.Println("--> GERAR SENHA ALEATÓRIA")
+	fmt.Println()
+
+	length, err := strconv.Atoi(ask("Comprimento da senha: "))
+
+	if err != nil {
+		log.Fatal("Erro: digite um número inteiro para o comprimento da senha")
 	}
 
 	fmt.Println()
 
-	options := models.Password{
-		Length:    length,
-		Uppercase: confirm(reader, "Incluir letras maiúsculas?"),
-		Lowercase: confirm(reader, "Incluir letras minúsculas?"),
-		Digits:    confirm(reader, "Incluir números?"),
-		Symbols:   confirm(reader, "Incluir símbolos?"),
+	opts := models.Options{Length: length}
+
+	questions := []struct {
+		text   string
+		target *bool
+	}{
+		{"Incluir letras maiúsculas?", &opts.Uppercase},
+		{"Incluir letras minúsculas?", &opts.Lowercase},
+		{"Incluir dígitos?", &opts.Digits},
+		{"Incluir símbolos?", &opts.Symbols},
 	}
 
-	result, err := password.Generate(options)
+	for _, question := range questions {
+		for {
+			answer := strings.ToLower(ask(question.text + " [s/n]: "))
+
+			if answer == "s" || answer == "n" {
+				*question.target = answer == "s"
+				break
+			}
+
+			fmt.Println("Digite 's' ou 'n'.")
+		}
+	}
+
+	fmt.Println()
+
+	password, err := password.Generate(opts)
 
 	if err != nil {
-		fmt.Println("\nErro:", err)
-		return
+		log.Fatalf("Erro: %v", err)
 	}
 
-	fmt.Println("\nSenha:", result)
+	if _, err := fmt.Fprintln(os.Stdout, "Senha:", password); err != nil {
+		log.Fatalf("Erro: escrever senha: %v", err)
+	}
 }
